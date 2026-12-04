@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -307,5 +308,111 @@ func TestCompressionDictionaryPreserved(t *testing.T) {
 	if withTakeoverSizes[2] >= withoutTakeoverSizes[2] {
 		t.Errorf("context takeover should compress better: with=%d, without=%d",
 			withTakeoverSizes[2], withoutTakeoverSizes[2])
+	}
+}
+
+// countingCodec returns a DeflateCodec backed by compress/flate at
+// flate.BestCompression that counts the readers and writers it creates.
+func countingCodec(writers, readers *atomic.Int64) *DeflateCodec {
+	return &DeflateCodec{
+		NewWriter: func(w io.Writer) DeflateWriter {
+			writers.Add(1)
+			fw, _ := flate.NewWriter(w, flate.BestCompression)
+			return fw
+		},
+		NewReader: func(r io.Reader, dict []byte) DeflateReader {
+			readers.Add(1)
+			return flate.NewReaderDict(r, dict).(DeflateReader)
+		},
+	}
+}
+
+// TestDeflateCodec verifies that a configured DeflateCodec is used for both
+// reading and writing, with Conn.Write and Conn.Writer, in both modes.
+func TestDeflateCodec(t *testing.T) {
+	t.Parallel()
+
+	for name, mode := range map[string]CompressionMode{
+		"ContextTakeover":   CompressionContextTakeover,
+		"NoContextTakeover": CompressionNoContextTakeover,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var clientWriters, clientReaders, serverWriters, serverReaders atomic.Int64
+
+			clientConn, serverConn := net.Pipe()
+			client := newConn(connConfig{
+				rwc:            clientConn,
+				client:         true,
+				copts:          mode.opts(),
+				flateThreshold: 64,
+				deflate:        countingCodec(&clientWriters, &clientReaders),
+				br:             bufio.NewReader(clientConn),
+				bw:             bufio.NewWriterSize(clientConn, 4096),
+			})
+			defer client.CloseNow()
+			server := newConn(connConfig{
+				rwc:            serverConn,
+				copts:          mode.opts(),
+				flateThreshold: 64,
+				deflate:        countingCodec(&serverWriters, &serverReaders),
+				br:             bufio.NewReader(serverConn),
+				bw:             bufio.NewWriterSize(serverConn, 4096),
+			})
+			defer server.CloseNow()
+
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second*5)
+			defer cancel()
+
+			const n = 3
+			echoErr := make(chan error, 1)
+			go func() {
+				for range n * 2 {
+					typ, p, err := server.Read(ctx)
+					if err != nil {
+						echoErr <- err
+						return
+					}
+					err = server.Write(ctx, typ, p)
+					if err != nil {
+						echoErr <- err
+						return
+					}
+				}
+				echoErr <- nil
+			}()
+
+			for i := range n {
+				msg := []byte(strings.Repeat("hello world ", 100+i))
+
+				err := client.Write(ctx, MessageText, msg)
+				assert.Success(t, err)
+				_, p, err := client.Read(ctx)
+				assert.Success(t, err)
+				assert.Equal(t, "echo after Write", string(msg), string(p))
+
+				w, err := client.Writer(ctx, MessageBinary)
+				assert.Success(t, err)
+				_, err = w.Write(msg)
+				assert.Success(t, err)
+				assert.Success(t, w.Close())
+				_, p, err = client.Read(ctx)
+				assert.Success(t, err)
+				assert.Equal(t, "echo after Writer", string(msg), string(p))
+			}
+			assert.Success(t, <-echoErr)
+
+			for name, v := range map[string]int64{
+				"client writers": clientWriters.Load(),
+				"client readers": clientReaders.Load(),
+				"server writers": serverWriters.Load(),
+				"server readers": serverReaders.Load(),
+			} {
+				if v == 0 {
+					t.Errorf("%s: codec was not used", name)
+				}
+			}
+		})
 	}
 }

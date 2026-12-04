@@ -49,6 +49,12 @@ type DialOptions struct {
 	// for CompressionContextTakeover.
 	CompressionThreshold int
 
+	// CompressionCodec provides the DEFLATE implementation.
+	// Defaults to compress/flate at flate.BestSpeed.
+	//
+	// See docs on DeflateCodec for details.
+	CompressionCodec *DeflateCodec
+
 	// OnPingReceived is an optional callback invoked synchronously when a ping frame is received.
 	//
 	// The payload contains the application data of the ping frame.
@@ -196,6 +202,7 @@ func dial(ctx context.Context, urls string, opts *DialOptions, rand io.Reader) (
 		client:         true,
 		copts:          copts,
 		flateThreshold: opts.CompressionThreshold,
+		deflate:        opts.CompressionCodec,
 		onPingReceived: opts.OnPingReceived,
 		onPongReceived: opts.OnPongReceived,
 		br:             getBufioReader(rwc),

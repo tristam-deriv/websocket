@@ -4,7 +4,6 @@ package websocket
 
 import (
 	"bufio"
-	"compress/flate"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -60,7 +59,7 @@ type msgWriter struct {
 	flate  bool
 
 	trimWriter  *trimLastFourBytesWriter
-	flateWriter *flate.Writer
+	flateWriter DeflateWriter
 }
 
 func newMsgWriter(c *Conn) *msgWriter {
@@ -80,7 +79,7 @@ func (mw *msgWriter) ensureFlate() {
 	}
 
 	if mw.flateWriter == nil {
-		mw.flateWriter = getFlateWriter(mw.trimWriter)
+		mw.flateWriter = mw.c.deflate.getWriter(mw.trimWriter)
 	}
 	mw.flate = true
 }
@@ -132,7 +131,7 @@ func (mw *msgWriter) reset(ctx context.Context, typ MessageType) error {
 
 func (mw *msgWriter) putFlateWriter() {
 	if mw.flateWriter != nil {
-		putFlateWriter(mw.flateWriter)
+		mw.c.deflate.putWriter(mw.flateWriter)
 		mw.flateWriter = nil
 	}
 }

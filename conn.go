@@ -48,6 +48,7 @@ type Conn struct {
 	client         bool
 	copts          *compressionOptions
 	flateThreshold int
+	deflate        *DeflateCodec
 	br             *bufio.Reader
 	bw             *bufio.Writer
 
@@ -94,6 +95,7 @@ type connConfig struct {
 	client         bool
 	copts          *compressionOptions
 	flateThreshold int
+	deflate        *DeflateCodec
 	onPingReceived func(context.Context, []byte) bool
 	onPongReceived func(context.Context, []byte)
 
@@ -108,6 +110,7 @@ func newConn(cfg connConfig) *Conn {
 		client:         cfg.client,
 		copts:          cfg.copts,
 		flateThreshold: cfg.flateThreshold,
+		deflate:        cfg.deflate,
 
 		br: cfg.br,
 		bw: cfg.bw,
@@ -116,6 +119,10 @@ func newConn(cfg connConfig) *Conn {
 		activePings:    make(map[string]chan<- struct{}),
 		onPingReceived: cfg.onPingReceived,
 		onPongReceived: cfg.onPongReceived,
+	}
+
+	if c.deflate == nil {
+		c.deflate = defaultDeflateCodec
 	}
 
 	c.readMu = newMu(c)

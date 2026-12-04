@@ -65,6 +65,12 @@ type AcceptOptions struct {
 	// for CompressionContextTakeover.
 	CompressionThreshold int
 
+	// CompressionCodec provides the DEFLATE implementation.
+	// Defaults to compress/flate at flate.BestSpeed.
+	//
+	// See docs on DeflateCodec for details.
+	CompressionCodec *DeflateCodec
+
 	// OnPingReceived is an optional callback invoked synchronously when a ping frame is received.
 	//
 	// The payload contains the application data of the ping frame.
@@ -174,6 +180,7 @@ func accept(w http.ResponseWriter, r *http.Request, opts *AcceptOptions) (_ *Con
 		client:         false,
 		copts:          copts,
 		flateThreshold: opts.CompressionThreshold,
+		deflate:        opts.CompressionCodec,
 		onPingReceived: opts.OnPingReceived,
 		onPongReceived: opts.OnPongReceived,
 

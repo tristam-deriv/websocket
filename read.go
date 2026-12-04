@@ -129,9 +129,9 @@ func (mr *msgReader) resetFlate() {
 	}
 
 	if mr.flateContextTakeover() {
-		mr.flateReader = getFlateReader(mr.flateBufio, mr.dict.buf)
+		mr.flateReader = mr.c.deflate.getReader(mr.flateBufio, mr.dict.buf)
 	} else {
-		mr.flateReader = getFlateReader(mr.flateBufio, nil)
+		mr.flateReader = mr.c.deflate.getReader(mr.flateBufio, nil)
 	}
 	mr.limitReader.r = mr.flateReader
 	mr.flateTail.Reset(deflateMessageTail)
@@ -139,7 +139,7 @@ func (mr *msgReader) resetFlate() {
 
 func (mr *msgReader) putFlateReader() {
 	if mr.flateReader != nil {
-		putFlateReader(mr.flateReader)
+		mr.c.deflate.putReader(mr.flateReader)
 		mr.flateReader = nil
 	}
 }
@@ -400,7 +400,7 @@ type msgReader struct {
 
 	ctx         context.Context
 	flate       bool
-	flateReader io.Reader
+	flateReader DeflateReader
 	flateBufio  *bufio.Reader
 	flateTail   strings.Reader
 	limitReader *limitReader
