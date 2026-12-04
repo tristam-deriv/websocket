@@ -132,35 +132,40 @@ func (tw *trimLastFourBytesWriter) Write(p []byte) (int, error) {
 	return n + 4, err
 }
 
-var flateReaderPool sync.Pool
-
-func getFlateReader(r io.Reader, dict []byte) io.Reader {
-	fr, ok := flateReaderPool.Get().(io.Reader)
-	if !ok {
-		return flate.NewReaderDict(r, dict)
-	}
-	fr.(flate.Resetter).Reset(r, dict)
-	return fr
-}
-
-func putFlateReader(fr io.Reader) {
-	flateReaderPool.Put(fr)
-}
-
-var flateWriterPool sync.Pool
-
-func getFlateWriter(w io.Writer) *flate.Writer {
-	fw, ok := flateWriterPool.Get().(*flate.Writer)
-	if !ok {
-		fw, _ = flate.NewWriter(w, flate.BestSpeed)
+// defaultDeflateCodec is used when no DeflateCodec is configured.
+var defaultDeflateCodec = &DeflateCodec{
+	NewWriter: func(w io.Writer) DeflateWriter {
+		fw, _ := flate.NewWriter(w, flate.BestSpeed) // Only errors on an invalid level.
 		return fw
+	},
+	NewReader: func(r io.Reader, dict []byte) DeflateReader {
+		return flate.NewReaderDict(r, dict).(DeflateReader)
+	},
+}
+
+func (dc *DeflateCodec) getWriter(w io.Writer) DeflateWriter {
+	fw, ok := dc.writers.Get().(DeflateWriter)
+	if !ok {
+		return dc.NewWriter(w)
 	}
 	fw.Reset(w)
 	return fw
 }
 
-func putFlateWriter(w *flate.Writer) {
-	flateWriterPool.Put(w)
+func (dc *DeflateCodec) putWriter(fw DeflateWriter) {
+	dc.writers.Put(fw)
+}
+
+func (dc *DeflateCodec) getReader(r io.Reader, dict []byte) DeflateReader {
+	fr, ok := dc.readers.Get().(DeflateReader)
+	if ok && fr.Reset(r, dict) == nil {
+		return fr
+	}
+	return dc.NewReader(r, dict)
+}
+
+func (dc *DeflateCodec) putReader(fr DeflateReader) {
+	dc.readers.Put(fr)
 }
 
 type slidingWindow struct {

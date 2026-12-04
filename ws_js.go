@@ -446,6 +446,7 @@ type AcceptOptions struct {
 	OriginPatterns       []string
 	CompressionMode      CompressionMode
 	CompressionThreshold int
+	CompressionCodec     *DeflateCodec
 }
 
 // Accept is stubbed out for Wasm.
